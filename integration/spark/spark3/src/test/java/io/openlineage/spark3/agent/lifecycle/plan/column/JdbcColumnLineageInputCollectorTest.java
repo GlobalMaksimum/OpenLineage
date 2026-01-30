@@ -48,9 +48,13 @@ class JdbcColumnLineageInputCollectorTest {
   JDBCOptions jdbcOptions = mock(JDBCOptions.class);
   String jdbcQuery =
       "(select js1.k, CONCAT(js1.j1, js2.j2) as j from jdbc_source1 js1 join jdbc_source2 js2 on js1.k = js2.k) SPARK_GEN_SUBQ_0";
+  String jdbcQueryWithSchema =
+          "(select js1.k, CONCAT(js1.j1, js2.j2) as j from public.jdbc_source1 js1 join public.jdbc_source2 js2 on js1.k = js2.k) SPARK_GEN_SUBQ_0";
   String invalidJdbcQuery = "(INVALID) SPARK_GEN_SUBQ_0";
   DatasetIdentifier datasetIdentifier1 = new DatasetIdentifier("test.jdbc_source1", "jdbc");
   DatasetIdentifier datasetIdentifier2 = new DatasetIdentifier("test.jdbc_source2", "jdbc");
+  DatasetIdentifier datasetIdentifierWithSchema1 = new DatasetIdentifier("test.public.jdbc_source1", "jdbc");
+  DatasetIdentifier datasetIdentifierWithSchema2 = new DatasetIdentifier("test.public.jdbc_source2", "jdbc");
   String url = "jdbc:postgresql://localhost:5432/test";
 
   JdbcColumnLineageVisitor visitor = new JdbcColumnLineageVisitor(openLineageContext);
@@ -58,16 +62,17 @@ class JdbcColumnLineageInputCollectorTest {
   static ExprId exprId1 = ExprId.apply(1);
   static ExprId exprId2 = ExprId.apply(2);
   static ExprId exprId3 = ExprId.apply(3);
-  Map<ColumnMeta, ExprId> mockMap = getMockMap();
+  Map<ColumnMeta, ExprId> mockMap = getMockMap(null);
+  Map<ColumnMeta, ExprId> mockMapSchemna = getMockMap("public");
 
-  private static Map<ColumnMeta, ExprId> getMockMap() {
+  private static Map<ColumnMeta, ExprId> getMockMap(String schema) {
     Map<ColumnMeta, ExprId> map = new HashMap<>();
 
-    map.put(new ColumnMeta(new DbTableMeta(null, null, "jdbc_source1"), "k"), exprId1);
+    map.put(new ColumnMeta(new DbTableMeta(null, schema, "jdbc_source1"), "k"), exprId1);
 
-    map.put(new ColumnMeta(new DbTableMeta(null, null, "jdbc_source1"), "j1"), exprId2);
+    map.put(new ColumnMeta(new DbTableMeta(null, schema, "jdbc_source1"), "j1"), exprId2);
 
-    map.put(new ColumnMeta(new DbTableMeta(null, null, "jdbc_source2"), "j2"), exprId3);
+    map.put(new ColumnMeta(new DbTableMeta(null, schema, "jdbc_source2"), "j2"), exprId3);
     return map;
   }
 
@@ -104,6 +109,23 @@ class JdbcColumnLineageInputCollectorTest {
       verify(builder, times(1)).addInput(exprId1, datasetIdentifier1, "k");
       verify(builder, times(1)).addInput(exprId2, datasetIdentifier1, "j1");
       verify(builder, times(1)).addInput(exprId3, datasetIdentifier2, "j2");
+    }
+  }
+
+  @Test
+  void testInputCollectionWithSchema() {
+    when(jdbcOptions.tableOrQuery()).thenReturn(jdbcQueryWithSchema);
+    when(builder.getMapping(any(ColumnMeta.class)))
+            .thenAnswer(invocation -> mockMapSchemna.get(invocation.getArgument(0)));
+
+    try (MockedStatic mockedStatic = mockStatic(InputFieldsCollector.class)) {
+      when(InputFieldsCollector.extractDatasetIdentifier(
+              any(ColumnLevelLineageContext.class), any(JDBCRelation.class)))
+              .thenReturn(Arrays.asList(datasetIdentifierWithSchema1, datasetIdentifierWithSchema2));
+      visitor.collectInputs(context, logicalRelation);
+      verify(builder, times(1)).addInput(exprId1, datasetIdentifierWithSchema1, "k");
+      verify(builder, times(1)).addInput(exprId2, datasetIdentifierWithSchema1, "j1");
+      verify(builder, times(1)).addInput(exprId3, datasetIdentifierWithSchema2, "j2");
     }
   }
 

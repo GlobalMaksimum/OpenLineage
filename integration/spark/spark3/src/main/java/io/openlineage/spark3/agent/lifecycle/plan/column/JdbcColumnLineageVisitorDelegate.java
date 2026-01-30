@@ -54,7 +54,7 @@ public class JdbcColumnLineageVisitorDelegate {
     sqlCollector.collectInputs(
         dbTableMeta ->
             JdbcDatasetUtils.getDatasetIdentifier(
-                jdbcUrl, dbTableMeta.name(), jdbcOptions.asConnectionProperties()));
+                jdbcUrl, dbTableMeta.qualifiedName(), jdbcOptions.asConnectionProperties()));
   }
 
   public void collectExpressionDependencies() {
